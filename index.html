@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07111f">
+<title>HIGHWAY RACING</title>
+<style>
+:root{--cyan:#43e7ff;--gold:#ffd45a;--ink:#07111f}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07111f;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:white;touch-action:none}
+canvas{display:block;width:100vw;height:100vh}
+#hud{position:fixed;inset:0;pointer-events:none;padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom)}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.pill{background:rgba(4,12,24,.72);border:1px solid rgba(117,224,255,.22);border-radius:14px;padding:8px 12px;backdrop-filter:blur(8px);box-shadow:0 6px 24px #0004}
+.small{font-size:10px;letter-spacing:2px;color:#9ab4ca;font-weight:800}
+.value{font-size:22px;font-weight:900;line-height:1.15;font-variant-numeric:tabular-nums}
+#speed{color:var(--cyan)} #score{color:white}
+#bottomHud{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 15px);left:14px;right:14px;display:flex;justify-content:space-between;align-items:end}
+.control{pointer-events:auto;width:66px;height:66px;border-radius:20px;border:1px solid #8beeff55;background:linear-gradient(145deg,#17334ddd,#071525ee);color:white;font-size:27px;font-weight:900;box-shadow:0 8px 24px #0008;display:grid;place-items:center;user-select:none}
+.controls{display:flex;gap:10px}
+#nitro{width:74px;height:74px;border-radius:50%;font-size:12px;letter-spacing:1px;color:#ffdf75;border-color:#ffcf5a88}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(180deg,#06101acc,#06101aee);z-index:5}
+.panel{width:min(440px,100%);text-align:center;padding:28px 22px;border-radius:28px;border:1px solid #6feaff44;background:linear-gradient(155deg,#142b43f2,#081321f5);box-shadow:0 24px 80px #0009}
+.brand{font-size:12px;letter-spacing:5px;color:var(--cyan);font-weight:900}
+h1{font-size:clamp(36px,10vw,54px);line-height:.95;margin:12px 0 10px;font-weight:1000;letter-spacing:-2px;text-shadow:0 5px 24px #00c8ff55}
+.sub{color:#a9bfd0;font-size:13px;line-height:1.55;margin:0 auto 22px;max-width:310px}
+.primary{border:0;border-radius:15px;padding:15px 25px;width:100%;background:linear-gradient(100deg,#27d9ff,#1677ff);color:#041322;font-size:16px;font-weight:1000;letter-spacing:1px;box-shadow:0 9px 26px #139eff55}
+.hint{font-size:11px;color:#829db2;margin-top:14px}
+#pause{position:fixed;right:14px;top:calc(env(safe-area-inset-top) + 76px);z-index:3;pointer-events:auto;width:42px;height:42px;border-radius:13px;background:#071525cc;color:white;border:1px solid #7ceaff55;font-weight:900}
+.hidden{display:none!important}
+.statrow{display:flex;justify-content:center;gap:20px;margin:16px 0 22px}
+.stat{min-width:90px}.stat b{display:block;font-size:22px}.stat span{font-size:9px;letter-spacing:1.5px;color:#8ea8bd}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="top">
+  <div class="pill"><div class="small">SCORE</div><div class="value" id="score">000000</div></div>
+  <div class="pill" style="text-align:right"><div class="small">SPEED</div><div class="value" id="speed">000</div></div>
+ </div>
+ <div id="bottomHud">
+  <div class="controls"><button class="control" id="left" aria-label="left">‹</button><button class="control" id="right" aria-label="right">›</button></div>
+  <button class="control" id="nitro">NITRO</button>
+ </div>
+</div>
+<button id="pause" class="hidden">Ⅱ</button>
+<div id="overlay">
+ <div class="panel" id="startPanel">
+  <div class="brand">ARCADE MOTORSPORT</div>
+  <h1>HIGHWAY<br><span style="color:#43e7ff">RACING</span></h1>
+  <p class="sub">Dodge traffic. Push your limits. Own the highway.</p>
+  <button class="primary" id="start">START RACE</button>
+  <div class="hint">TAP LEFT / RIGHT TO CHANGE LANES · HOLD NITRO TO BOOST</div>
+ </div>
+ <div class="panel hidden" id="endPanel">
+  <div class="brand">RACE FINISHED</div><h1 style="font-size:42px">CRASHED!</h1>
+  <div class="statrow"><div class="stat"><b id="finalScore">0</b><span>SCORE</span></div><div class="stat"><b id="bestScore">0</b><span>BEST</span></div></div>
+  <button class="primary" id="again">RACE AGAIN</button>
+  <div class="hint">KEEP YOUR EYES ON THE ROAD</div>
+ </div>
+</div>
+<script>
+(()=> {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,dpr=1,raf=0,last=0,active=false,paused=false,score=0,best=0,speed=150,roadOffset=0,spawn=0,nitro=0,shake=0;
+let player={lane:1,x:0,y:0,target:1,w:38,h:70};
+let cars=[],particles=[];
+const colors=['#ff4f67','#ffc857','#9b7bff','#55d6a6','#f1f5f9'];
+const lanes=[-1,0,1];
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);player.y=H*.77;player.x=laneX(player.lane);player.w=Math.max(32,Math.min(44,W*.105));player.h=player.w*1.82}
+function road(){return {left:W*.13,right:W*.87,width:W*.74}}
+function laneX(l){let r=road();return r.left+r.width*(.1667+.3333*l)}
+function rounded(x,y,w,h,r,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function drawCar(x,y,w,h,color,playerCar=false){
+ ctx.save();ctx.translate(x,y);
+ // shadow
+ ctx.fillStyle='#0008';ctx.beginPath();ctx.ellipse(2,h*.52,w*.62,h*.53,0,0,Math.PI*2);ctx.fill();
+ rounded(-w*.5,-h*.5,w,h,w*.22,playerCar?'#d9f7ff':color);
+ // body highlights
+ rounded(-w*.39,-h*.38,w*.78,h*.2,w*.1,playerCar?'#39dfff':'#ffffff55');
+ rounded(-w*.37,h*.18,w*.74,h*.22,w*.1,'#071827');
+ // windshield
+ rounded(-w*.34,-h*.17,w*.68,h*.3,w*.1,playerCar?'#123e59':'#152d42');
+ ctx.fillStyle=playerCar?'#43e7ff':'#ffefbd';ctx.fillRect(-w*.43,-h*.43,w*.2,h*.07);ctx.fillRect(w*.23,-h*.43,w*.2,h*.07);
+ ctx.fillStyle='#ff425b';ctx.fillRect(-w*.43,h*.39,w*.2,h*.07);ctx.fillRect(w*.23,h*.39,w*.2,h*.07);
+ if(playerCar){ctx.strokeStyle='#43e7ff';ctx.lineWidth=2;ctx.strokeRect(-w*.5,-h*.5,w,h)}
+ ctx.restore();
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ // dusk sky / surroundings
+ let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#071321');g.addColorStop(.55,'#102b3a');g.addColorStop(1,'#06101b');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // distant skyline
+ for(let i=0;i<18;i++){let bw=W*.035+(i%4)*5,bh=H*(.07+(i*17%11)/100),x=i*W/17;ctx.fillStyle=i%2?'#10283a':'#0c2031';ctx.fillRect(x,H*.25-bh,bw,bh);ctx.fillStyle='#2c7180';for(let yy=H*.25-bh+8;yy<H*.25-4;yy+=13)for(let xx=x+5;xx<x+bw-3;xx+=10)if((i+Math.floor(yy))%3)ctx.fillRect(xx,yy,3,4)}
+ let r=road();ctx.fillStyle='#1b2834';ctx.fillRect(r.left,0,r.width,H);
+ ctx.fillStyle='#263746';ctx.fillRect(r.left+5,0,3,H);ctx.fillRect(r.right-8,0,3,H);
+ // shoulder
+ ctx.fillStyle='#4d6570';ctx.fillRect(r.left-5,0,5,H);ctx.fillRect(r.right,0,5,H);
+ // lane markings
+ ctx.strokeStyle='#b7d0d8';ctx.lineWidth=2;ctx.setLineDash([25,24]);ctx.lineDashOffset=-roadOffset;
+ ctx.beginPath();ctx.moveTo(r.left+r.width/3,0);ctx.lineTo(r.left+r.width/3,H);ctx.moveTo(r.left+2*r.width/3,0);ctx.lineTo(r.left+2*r.width/3,H);ctx.stroke();ctx.setLineDash([]);
+ // road edge dashes
+ ctx.fillStyle='#e7c86c';for(let y=-30+(roadOffset%55);y<H;y+=55){ctx.fillRect(r.left+8,y,3,27);ctx.fillRect(r.right-11,y,3,27)}
+ // roadside lights
+ for(let y=-40+(roadOffset%150);y<H;y+=150){for(let side of [-1,1]){let x=side<0?r.left-20:r.right+20;ctx.strokeStyle='#476d7c';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+48);ctx.stroke();ctx.fillStyle='#8ceaff';ctx.shadowColor='#4fe8ff';ctx.shadowBlur=12;ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0}}
+ cars.forEach(c=>drawCar(c.x,c.y,c.w,c.h,c.color,false));
+ drawCar(player.x,player.y,player.w,player.h,'#43e7ff',true);
+ // nitro streaks
+ if(nitro>0){ctx.strokeStyle='#4deaff66';ctx.lineWidth=2;for(let i=0;i<12;i++){let x=W*.2+((i*71+roadOffset*2)% (W*.6)),y=(i*97+roadOffset*3)%H;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+35);ctx.stroke()}}
+}
+function reset(){score=0;speed=150;roadOffset=0;spawn=0;nitro=0;cars=[];particles=[];player.lane=1;player.target=1;player.x=laneX(1);player.y=H*.77;$('score').textContent='000000';$('speed').textContent='150'}
+function start(){reset();active=true;paused=false;$('overlay').classList.add('hidden');$('pause').classList.remove('hidden');last=performance.now();raf=requestAnimationFrame(loop)}
+function end(){active=false;$('pause').classList.add('hidden');best=Math.max(best,Math.floor(score));$('finalScore').textContent=Math.floor(score);$('bestScore').textContent=best;$('startPanel').classList.add('hidden');$('endPanel').classList.remove('hidden');$('overlay').classList.remove('hidden')}
+function move(d){if(!active||paused)return;player.target=Math.max(0,Math.min(2,player.target+d))}
+function loop(t){if(!active)return;let dt=Math.min((t-last)/16.67,2);last=t;
+ if(!paused){
+  let boost=nitro>0?1.55:1;speed=Math.min(310,150+score*.018);let v=speed/150*boost;
+  roadOffset=(roadOffset+7*v*dt)%1000;score+=v*dt*.8;
+  player.x+=(laneX(player.target)-player.x)*Math.min(1,.24*dt);
+  spawn-=dt;if(spawn<=0){let lane=Math.floor(Math.random()*3);if(cars.some(c=>c.lane===lane&&c.y<160))lane=(lane+1)%3;let w=player.w*.9,h=player.h*1.65;cars.push({lane,x:laneX(lane),y:-h,w,h,color:colors[Math.floor(Math.random()*colors.length)],v:.72+Math.random()*.28});spawn=Math.max(23,64-score*.012)+Math.random()*18}
+  cars.forEach(c=>{c.y+= (4.5*v*c.v)*dt});
+  cars=cars.filter(c=>c.y<H+120);
+  for(let c of cars){if(Math.abs(c.x-player.x)<(c.w+player.w)*.39&&Math.abs(c.y-player.y)<(c.h+player.h)*.38){end();break}}
+  if(nitro>0)nitro=Math.max(0,nitro-dt*.018);
+  $('score').textContent=String(Math.floor(score)).padStart(6,'0');$('speed').textContent=String(Math.floor(speed*(nitro>0?1.5:1))).padStart(3,'0');
+ }
+ draw();if(active)raf=requestAnimationFrame(loop)
+}
+function holdButton(el,down,up){el.addEventListener('pointerdown',e=>{e.preventDefault();down();el.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();up()}))}
+holdButton($('left'),()=>move(-1),()=>{});holdButton($('right'),()=>move(1),()=>{});holdButton($('nitro'),()=>{nitro=1.6},()=>{});
+$('start').onclick=start;$('again').onclick=()=>{$('endPanel').classList.add('hidden');$('startPanel').classList.remove('hidden');start()};
+$('pause').onclick=()=>{if(!active)return;paused=!paused;$('pause').textContent=paused?'▶':'Ⅱ';if(paused){$('overlay').classList.remove('hidden');$('startPanel').classList.remove('hidden');$('startPanel').querySelector('h1').innerHTML='PAUSED';$('start').textContent='RESUME';$('start').onclick=()=>{$('overlay').classList.add('hidden');$('startPanel').querySelector('h1').innerHTML='HIGHWAY<br><span style="color:#43e7ff">RACING</span>';$('start').textContent='START RACE';$('start').onclick=start;paused=false;$('pause').textContent='Ⅱ';last=performance.now();raf=requestAnimationFrame(loop)}}else{last=performance.now();raf=requestAnimationFrame(loop)}};
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')move(-1);if(e.key==='ArrowRight'||e.key==='d')move(1);if(e.key===' '&&active)nitro=1.6});
+addEventListener('resize',resize);resize();draw();
+})();
+</script>
+</body></html>
